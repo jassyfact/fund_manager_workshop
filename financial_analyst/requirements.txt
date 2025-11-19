@@ -1,5 +1,5 @@
 # requirements.txt
-# Financial Analyst AgentCore Runtime 의존성
+# 4컷 만화 생성기 AgentCore Runtime 의존성
 
 # AI 에이전트 프레임워크
 strands-agents
@@ -15,3 +15,6 @@ streamlit
 # AWS
 boto3
 aws-opentelemetry-distro
+
+# 이미지 처리
+Pillow

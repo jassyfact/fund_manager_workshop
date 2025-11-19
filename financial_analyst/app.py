@@ -1,17 +1,18 @@
 """
 app.py
 
-Financial Analyst Streamlit 애플리케이션
+4컷 만화 생성기 Streamlit 애플리케이션
 """
 
 import streamlit as st
 import json
-import os
 import boto3
+import base64
+from io import BytesIO
 from pathlib import Path
 
-st.set_page_config(page_title="Financial Analyst")
-st.title("💰 Financial Analyst")
+st.set_page_config(page_title="4컷 만화 생성기", layout="wide")
+st.title("🎨 AI 4컷 만화 생성기")
 
 # 배포 정보 로드
 try:
@@ -25,50 +26,50 @@ except Exception as e:
 
 agentcore_client = boto3.client('bedrock-agentcore', region_name=REGION)
 
-def display_financial_analysis(trace_container, result):
-    """재무 분석 결과 표시"""
-    trace_container.markdown("**종합 총평**")
-    trace_container.info(result.get("summary", ""))
 
-    col1, col2 = trace_container.columns(2)
-    
-    with col1:
-        st.metric("**위험 성향**", result.get("risk_profile", "N/A"))
-        st.markdown("**위험 성향 분석**")
-        st.write(result.get("risk_profile_reason", ""))
-    
-    with col2:
-        st.metric("**필요 수익률**", f"{result.get('required_annual_return_rate', 'N/A')}%")
-        
-        # 추천 투자 섹터를 태그로 표시
-        st.markdown("**🎯 추천 투자 섹터**")
-        sectors = result.get("key_sectors", [])
-        tag_html = ""
-        for sector in sectors:
-            tag_html += f'<span style="background-color: #e8f5e8; color: #2e7d32; padding: 4px 8px; margin: 2px; border-radius: 12px; font-size: 12px; display: inline-block;">{sector}</span> '
-        st.markdown(tag_html, unsafe_allow_html=True)
+def display_comic_panel(panel_data, col):
+    """4컷 만화의 각 패널을 표시"""
+    with col:
+        st.markdown(f"### 패널 {panel_data['panel_number']}")
 
-def display_calculator_result(trace_container, tool_input, result_text):
-    """Calculator 도구 결과 표시"""
-    trace_container.markdown("**Calculator 도구로 계산된 수익률**")
-    trace_container.code(f"Input: {tool_input}\n\n{result_text}", language="text")
+        # 이미지 표시
+        if panel_data.get("image"):
+            try:
+                image_bytes = base64.b64decode(panel_data["image"])
+                st.image(image_bytes, use_container_width=True)
+            except Exception as e:
+                st.error(f"이미지 표시 오류: {e}")
 
-def invoke_financial_analyst(input_data):
-    """AgentCore Runtime 호출"""
+        # 대사 표시
+        if panel_data.get("dialogue"):
+            st.markdown(f"**💬** {panel_data['dialogue']}")
+
+        # 설명 표시
+        with st.expander("장면 설명"):
+            st.write(panel_data.get("description", ""))
+
+
+def invoke_comic_generator(script):
+    """AgentCore Runtime 호출하여 4컷 만화 생성"""
     try:
         response = agentcore_client.invoke_agent_runtime(
             agentRuntimeArn=AGENT_ARN,
             qualifier="DEFAULT",
-            payload=json.dumps({"input_data": input_data})
+            payload=json.dumps({"script": script})
         )
 
-        placeholder = st.container()
-        placeholder.markdown("🤖 **Financial Analyst**")
+        # 진행 상황 표시용 컨테이너
+        status_container = st.container()
+        progress_bar = st.progress(0)
+        status_text = st.empty()
 
-        current_thinking = ""
-        current_text_placeholder = placeholder.empty()
-        tool_id_to_name = {}
-        tool_id_to_input = {}
+        # 분석 결과 표시용
+        analysis_container = st.expander("📝 시나리오 분석", expanded=False)
+        analysis_text = ""
+
+        # 패널 저장
+        panels = []
+        comic_title = "4컷 만화"
 
         for line in response["response"].iter_lines(chunk_size=1):
             if line and line.decode("utf-8").startswith("data: "):
@@ -76,166 +77,136 @@ def invoke_financial_analyst(input_data):
                     event_data = json.loads(line.decode("utf-8")[6:])
                     event_type = event_data.get("type")
 
-                    if event_type == "text_chunk":
-                        chunk_data = event_data.get("data", "")
-                        current_thinking += chunk_data
-                        if current_thinking.strip():
-                            with current_text_placeholder.chat_message("assistant"):
-                                st.markdown(current_thinking)
-                    
-                    elif event_type == "tool_use":
-                        tool_name = event_data.get("tool_name", "")
-                        tool_use_id = event_data.get("tool_use_id", "")
-                        tool_input = event_data.get("tool_input", "")
+                    if event_type == "status":
+                        message = event_data.get("message", "")
+                        step = event_data.get("step", "")
+                        panel = event_data.get("panel", 0)
 
-                        actual_tool_name = tool_name.split("___")[-1] if "___" in tool_name else tool_name
-                        tool_id_to_name[tool_use_id] = actual_tool_name
-                        tool_id_to_input[tool_use_id] = tool_input
-                    
-                    elif event_type == "tool_result":
-                        tool_use_id = event_data.get("tool_use_id", "")
-                        actual_tool_name = tool_id_to_name.get(tool_use_id, "unknown")
-                        tool_input = tool_id_to_input.get(tool_use_id, "unknown")
-                        tool_content = event_data.get("content", [{}])
-                        
-                        if tool_content and len(tool_content) > 0:
-                            result_text = tool_content[0].get("text", "{}")
-                            
-                            if actual_tool_name == "calculator":
-                                display_calculator_result(placeholder, tool_input, result_text)
-                        
-                        current_thinking = ""
-                        if tool_use_id in tool_id_to_name:
-                            del tool_id_to_name[tool_use_id]
-                        current_text_placeholder = placeholder.empty()
-                    
-                    elif event_type == "streaming_complete":
-                        result_str = event_data.get("result", "")
-                        result = json.loads(result_str)
-                        
-                        placeholder.divider()
-                        placeholder.subheader("📌 재무 분석 결과")
-                        display_financial_analysis(placeholder, result)
+                        status_text.markdown(f"**🔄 {message}**")
+
+                        # 진행률 업데이트
+                        if step == "analyzing":
+                            progress_bar.progress(10)
+                        elif step == "parsing":
+                            progress_bar.progress(25)
+                        elif step == "generating_image":
+                            progress = 25 + (panel * 18)  # 25% + 각 패널당 18%
+                            progress_bar.progress(progress)
+
+                    elif event_type == "analysis_chunk":
+                        chunk = event_data.get("data", "")
+                        analysis_text += chunk
+                        analysis_container.markdown(analysis_text)
+
+                    elif event_type == "panel_complete":
+                        panel_data = event_data.get("panel", {})
+                        panels.append(panel_data)
+
+                        panel_num = panel_data.get("panel_number", 0)
+                        status_text.markdown(f"**✅ 패널 {panel_num}/4 완료!**")
+
+                    elif event_type == "complete":
+                        result = event_data.get("result", {})
+                        comic_title = result.get("title", "4컷 만화")
+                        panels = result.get("panels", [])
+
+                        progress_bar.progress(100)
+                        status_text.markdown(f"**🎉 {comic_title} 생성 완료!**")
+
+                        return {
+                            "status": "success",
+                            "title": comic_title,
+                            "panels": panels
+                        }
 
                     elif event_type == "error":
-                        return {"status": "error", "error": event_data.get("error", "Unknown error")}
-                        
+                        error_msg = event_data.get("error", "Unknown error")
+                        return {"status": "error", "error": error_msg}
+
                 except json.JSONDecodeError:
                     continue
 
-        return {"status": "success"}
+        return {"status": "success", "title": comic_title, "panels": panels}
 
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
-# 아키텍처 설명
-with st.expander("아키텍처", expanded=True):
-    st.image(os.path.join("../static/financial_analyst.png"), width=500)
 
-# 입력 폼
-st.markdown("**투자자 정보 입력**")
-col1, col2 = st.columns(2)
+# 앱 설명
+st.markdown("""
+### 사용 방법
+1. 아래 텍스트 영역에 만화로 만들고 싶은 스크립트를 입력하세요
+2. "만화 생성" 버튼을 클릭하세요
+3. AI가 스크립트를 분석하고 4컷 만화를 생성합니다
 
-with col1:
-    total_investable_amount = st.number_input(
-        "💰 투자 가능 금액 (억원 단위)",
-        min_value=0.0,
-        max_value=1000.0,
-        value=0.5,
-        step=0.1,
-        format="%.1f"
-    )
-    st.caption("예: 0.5 = 5천만원")
+**예시 스크립트:**
+```
+회사원 철수는 오늘도 야근을 하고 있었다.
+갑자기 컴퓨터 화면에 "AI가 당신의 일을 도와드립니다"라는 메시지가 떴다.
+철수는 반신반의하며 AI에게 작업을 맡겼다.
+다음날 출근했더니 모든 업무가 완벽하게 처리되어 있었고, 철수는 기쁨의 눈물을 흘렸다.
+```
+""")
 
-with col2:
-    target_amount = st.number_input(
-        "🎯 1년 후 목표 금액 (억원 단위)",
-        min_value=0.0,
-        max_value=1000.0,
-        value=0.7,
-        step=0.1,
-        format="%.1f"
-    )
-    st.caption("예: 0.7 = 7천만원")
+st.divider()
 
-col3, col4, col5 = st.columns(3)
-
-with col3:
-    age_options = [f"{i}-{i+4}세" for i in range(20, 101, 5)]
-    age = st.selectbox(
-        "나이",
-        options=age_options,
-        index=3
-    )
-
-with col4:
-    experience_categories = ["0-1년", "1-3년", "3-5년", "5-10년", "10-20년", "20년 이상"]
-    stock_investment_experience_years = st.selectbox(
-        "주식 투자 경험",
-        options=experience_categories,
-        index=3
-    )
-
-with col5:
-    investment_purpose = st.selectbox(
-        "🎯 투자 목적",
-        options=["단기 수익 추구", "노후 준비", "주택 구입 자금", "자녀 교육비", "여유 자금 운용"],
-        index=0
-    )
-
-preferred_sectors = st.multiselect(
-    "📈 관심 투자 분야 (복수 선택)",
-    options=[
-        "배당주 (안정적 배당)",
-        "성장주 (기술/바이오)",
-        "가치주 (저평가 우량주)", 
-        "리츠 (부동산 투자)",
-        "암호화폐 (디지털 자산)",
-        "글로벌 주식 (해외 분산)",
-        "채권 (안전 자산)",
-        "원자재/금 (인플레이션 헤지)",
-        "ESG/친환경 (지속가능 투자)",
-        "인프라/유틸리티 (필수 서비스)"
-    ],
-    default=["성장주 (기술/바이오)"]
+# 스크립트 입력
+script_input = st.text_area(
+    "📖 스크립트 입력",
+    height=200,
+    placeholder="만화로 만들고 싶은 스토리를 입력하세요...\n\n예시: 어느 날 고양이가 사람의 말을 하기 시작했다. 주인은 깜짝 놀랐지만 고양이는 태연하게 '밥 줘'라고 말했다...",
+    help="자유롭게 스토리를 작성하세요. AI가 이를 4컷 만화로 변환합니다."
 )
 
-submitted = st.button("분석 시작", width='stretch')
+# 스타일 옵션 (선택적)
+with st.expander("⚙️ 고급 옵션"):
+    st.info("현재 버전에서는 만화 스타일로 자동 생성됩니다. 향후 다양한 스타일 옵션이 추가될 예정입니다.")
 
-if submitted:
-    # 나이 범위를 숫자로 변환
-    age_number = int(age.split('-')[0]) + 2
-    
-    # 경험 년수를 숫자로 변환
-    experience_mapping = {
-        "0-1년": 1,
-        "1-3년": 2,
-        "3-5년": 4,
-        "5-10년": 7,
-        "10-20년": 15,
-        "20년 이상": 25
-    }
-    experience_years = experience_mapping[stock_investment_experience_years]
-    
-    input_data = {
-        "total_investable_amount": int(total_investable_amount * 100000000),
-        "age": age_number,
-        "stock_investment_experience_years": experience_years,
-        "target_amount": int(target_amount * 100000000),
-        "investment_purpose": investment_purpose,
-        "preferred_sectors": preferred_sectors
-    }
-    
-    st.divider()
-    
-    with st.spinner("AI 분석 중..."):
-        try:
-            result = invoke_financial_analyst(input_data)
-            
+generate_button = st.button("🎨 만화 생성", type="primary", use_container_width=True)
+
+# 만화 생성
+if generate_button:
+    if not script_input or len(script_input.strip()) < 20:
+        st.error("스크립트를 최소 20자 이상 입력해주세요.")
+    else:
+        st.divider()
+        st.subheader("🎬 만화 생성 중...")
+
+        with st.spinner("AI가 열심히 만화를 그리고 있습니다..."):
+            result = invoke_comic_generator(script_input)
+
             if result['status'] == 'error':
-                st.error(f"❌ 분석 중 오류가 발생했습니다: {result.get('error', 'Unknown error')}")
-                st.stop()
-            
-        except Exception as e:
-            st.error(f"❌ 예상치 못한 오류가 발생했습니다: {str(e)}")
-            
+                st.error(f"❌ 만화 생성 중 오류가 발생했습니다: {result.get('error', 'Unknown error')}")
+            elif result['status'] == 'success':
+                st.divider()
+                st.header(f"🎨 {result.get('title', '4컷 만화')}")
+
+                panels = result.get('panels', [])
+
+                if len(panels) >= 4:
+                    # 2x2 그리드로 패널 표시
+                    col1, col2 = st.columns(2)
+                    display_comic_panel(panels[0], col1)
+                    display_comic_panel(panels[1], col2)
+
+                    col3, col4 = st.columns(2)
+                    display_comic_panel(panels[2], col3)
+                    display_comic_panel(panels[3], col4)
+
+                    # 다운로드 옵션
+                    st.divider()
+                    st.markdown("### 💾 다운로드")
+                    st.info("개별 이미지를 다운로드하려면 각 이미지 위에서 우클릭하세요.")
+                else:
+                    st.warning(f"⚠️ {len(panels)}개의 패널만 생성되었습니다.")
+                    for panel in panels:
+                        col = st.columns(1)[0]
+                        display_comic_panel(panel, col)
+
+# 푸터
+st.divider()
+st.markdown("""
+<div style='text-align: center; color: gray; font-size: 0.8em;'>
+Powered by AWS Bedrock | Claude 3.5 Sonnet + Stable Diffusion XL
+</div>
+""", unsafe_allow_html=True)

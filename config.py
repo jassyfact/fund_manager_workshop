@@ -12,7 +12,7 @@ class Config:
     REGION = "us-west-2"
     
     # 에이전트별 이름 설정
-    FINANCIAL_ANALYST_NAME = "financial_analyst"
+    COMIC_GENERATOR_NAME = "comic_generator"  # 변경: financial_analyst -> comic_generator
     PORTFOLIO_ARCHITECT_NAME = "portfolio_architect"
     RISK_MANAGER_NAME = "risk_manager"
     FUND_MANAGER_NAME = "fund_manager"
