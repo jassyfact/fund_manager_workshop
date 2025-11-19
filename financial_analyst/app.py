@@ -121,7 +121,11 @@ def invoke_comic_generator(script):
 
                     elif event_type == "error":
                         error_msg = event_data.get("error", "Unknown error")
-                        return {"status": "error", "error": error_msg}
+                        # 에러를 표시하되, 패널별 에러는 계속 진행
+                        st.error(f"⚠️ {error_msg}")
+                        # 전체 에러가 아니라면 계속 진행
+                        if "만화 생성 중 오류" in error_msg or "파싱 실패" in error_msg:
+                            return {"status": "error", "error": error_msg}
 
                 except json.JSONDecodeError:
                     continue
@@ -207,6 +211,6 @@ if generate_button:
 st.divider()
 st.markdown("""
 <div style='text-align: center; color: gray; font-size: 0.8em;'>
-Powered by AWS Bedrock | Claude 3.5 Sonnet + Stable Diffusion XL
+Powered by AWS Bedrock | Claude 3.5 Sonnet + Amazon Titan Image Generator
 </div>
 """, unsafe_allow_html=True)

@@ -20,8 +20,8 @@ class Config:
     CLAUDE_TEMPERATURE = 0.7
     CLAUDE_MAX_TOKENS = 4000
 
-    # 이미지 생성 모델
-    IMAGE_MODEL_ID = "stability.stable-diffusion-xl-v1"
+    # 이미지 생성 모델 (Amazon Titan Image Generator)
+    IMAGE_MODEL_ID = "amazon.titan-image-generator-v2:0"
 
     # AWS 리전
     REGION = "us-west-2"
@@ -91,24 +91,26 @@ class ComicGenerator:
 - 반드시 유효한 JSON 형식으로만 응답합니다"""
 
     def _generate_image_from_prompt(self, prompt: str, panel_number: int) -> str:
-        """Bedrock Stable Diffusion을 사용하여 이미지 생성"""
+        """Bedrock Amazon Titan을 사용하여 이미지 생성"""
         try:
             # 만화 스타일 강화
-            enhanced_prompt = f"comic panel art, manga style, {prompt}, clean lines, vibrant colors, professional illustration"
+            enhanced_prompt = f"comic panel art, manga style, {prompt}, clean lines, vibrant colors, professional illustration, 4-panel comic style"
 
+            # Amazon Titan Image Generator v2 API 형식
             body = json.dumps({
-                "text_prompts": [
-                    {
-                        "text": enhanced_prompt,
-                        "weight": 1.0
-                    }
-                ],
-                "cfg_scale": 10,
-                "seed": 42 + panel_number,  # 각 패널마다 다른 시드
-                "steps": 50,
-                "width": 512,
-                "height": 512,
-                "style_preset": "comic-book"
+                "taskType": "TEXT_IMAGE",
+                "textToImageParams": {
+                    "text": enhanced_prompt,
+                    "negativeText": "blurry, low quality, distorted, ugly, bad anatomy"
+                },
+                "imageGenerationConfig": {
+                    "numberOfImages": 1,
+                    "quality": "standard",
+                    "height": 512,
+                    "width": 512,
+                    "cfgScale": 8.0,
+                    "seed": 42 + panel_number
+                }
             })
 
             response = self.bedrock_runtime.invoke_model(
@@ -120,14 +122,18 @@ class ComicGenerator:
 
             response_body = json.loads(response['body'].read())
 
-            if 'artifacts' in response_body and len(response_body['artifacts']) > 0:
-                image_base64 = response_body['artifacts'][0]['base64']
+            # Titan은 'images' 키에 base64 인코딩된 이미지를 반환
+            if 'images' in response_body and len(response_body['images']) > 0:
+                image_base64 = response_body['images'][0]
                 return image_base64
             else:
-                raise Exception("이미지 생성 실패: artifacts가 비어있습니다")
+                raise Exception(f"이미지 생성 실패: 응답에 이미지가 없습니다. 응답: {response_body}")
 
         except Exception as e:
-            raise Exception(f"이미지 생성 중 오류 발생 (Panel {panel_number}): {str(e)}")
+            # 더 자세한 에러 로깅
+            import traceback
+            error_detail = traceback.format_exc()
+            raise Exception(f"이미지 생성 중 오류 (Panel {panel_number}): {str(e)}\n상세: {error_detail}")
 
     async def generate_comic_async(self, script: str):
         """스크립트를 분석하고 4컷 만화를 생성하는 메인 함수 (스트리밍)"""
@@ -200,10 +206,14 @@ class ComicGenerator:
                     }
 
                 except Exception as e:
+                    error_msg = f"패널 {panel_number} 이미지 생성 실패: {str(e)}"
                     yield {
                         "type": "error",
-                        "error": f"패널 {panel_number} 이미지 생성 실패: {str(e)}"
+                        "error": error_msg
                     }
+                    # 에러 발생 시 중단하지 않고 계속 진행 (디버깅용)
+                    print(f"ERROR: {error_msg}")
+                    continue
 
             # Step 3: 최종 결과 반환
             yield {
@@ -215,14 +225,20 @@ class ComicGenerator:
             }
 
         except json.JSONDecodeError as e:
+            error_msg = f"시나리오 분석 결과 파싱 실패: {str(e)}\n원본 결과: {analysis_result[:500] if len(analysis_result) > 500 else analysis_result}"
+            print(f"JSON_ERROR: {error_msg}")
             yield {
                 "type": "error",
-                "error": f"시나리오 분석 결과 파싱 실패: {str(e)}\n원본 결과: {analysis_result[:200]}..."
+                "error": error_msg
             }
         except Exception as e:
+            import traceback
+            error_detail = traceback.format_exc()
+            error_msg = f"만화 생성 중 오류 발생: {str(e)}\n상세:\n{error_detail}"
+            print(f"GENERAL_ERROR: {error_msg}")
             yield {
                 "type": "error",
-                "error": f"만화 생성 중 오류 발생: {str(e)}"
+                "error": error_msg
             }
 
 

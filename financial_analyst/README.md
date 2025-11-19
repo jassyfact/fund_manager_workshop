@@ -5,7 +5,7 @@
 ## 📋 기능
 
 - **스크립트 분석**: Claude 3.5 Sonnet을 사용하여 입력된 스크립트를 4개의 장면(기-승-전-결)으로 분석
-- **이미지 생성**: Stable Diffusion XL을 사용하여 각 장면에 맞는 만화 이미지를 생성
+- **이미지 생성**: Amazon Titan Image Generator v2를 사용하여 각 장면에 맞는 만화 이미지를 생성
 - **실시간 진행 상황**: 분석 및 이미지 생성 과정을 실시간으로 확인
 - **웹 인터페이스**: Streamlit 기반의 직관적인 사용자 인터페이스
 
@@ -20,7 +20,7 @@
     ↓
 [Comic Generator Agent]
     ├─→ [Claude 3.5 Sonnet] - 시나리오 분석
-    └─→ [Stable Diffusion XL] - 이미지 생성 (4개)
+    └─→ [Amazon Titan Image Generator v2] - 이미지 생성 (4개)
     ↓
 4컷 만화 출력
 ```
@@ -40,7 +40,7 @@
 - AWS CLI 설정 완료
 - AWS Bedrock 모델 액세스 권한:
   - `anthropic.claude-3-5-sonnet-20241022-v2:0`
-  - `stability.stable-diffusion-xl-v1`
+  - `amazon.titan-image-generator-v2:0`
 
 ### 1. 의존성 설치
 
@@ -91,7 +91,7 @@ streamlit run app.py
 ```python
 class Config:
     CLAUDE_MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0"
-    IMAGE_MODEL_ID = "stability.stable-diffusion-xl-v1"
+    IMAGE_MODEL_ID = "amazon.titan-image-generator-v2:0"
     REGION = "us-west-2"
 ```
 
@@ -138,4 +138,4 @@ python cleanup.py
 
 ---
 
-**Powered by AWS Bedrock | Claude 3.5 Sonnet + Stable Diffusion XL**
+**Powered by AWS Bedrock | Claude 3.5 Sonnet + Amazon Titan Image Generator v2**
